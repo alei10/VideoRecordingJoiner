@@ -1,0 +1,43 @@
+# 忽略日志文件
+logs/
+
+# 忽略Python编译文件
+__pycache__/
+*.pyc
+
+# 忽略Node.js依赖
+node_modules/
+
+# 忽略Rust编译文件
+target/
+
+# 忽略系统文件
+.DS_Store
+Thumbs.db
+
+# 忽略临时文件
+*.tmp
+*.temp
+
+# 忽略输出目录
+output/
+
+# 忽略环境变量文件
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# 忽略IDE配置文件
+.vscode/
+.idea/
+
+# 忽略Windows快捷方式
+*.lnk
+
+# 忽略PowerShell脚本生成的文件
+*.url
+
+# 忽略批处理脚本生成的文件
+*.bat

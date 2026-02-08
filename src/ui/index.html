@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Recording Joiner</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/icon?family=Material+Icons" />
+    <style>
+        body {
+            font-family: 'Roboto', sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 20px;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .section {
+            margin-bottom: 20px;
+            padding: 15px;
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+        }
+        .section h2 {
+            color: #555;
+            margin-top: 0;
+            margin-bottom: 15px;
+            font-size: 16px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+            color: #666;
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        button {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        .primary-button {
+            background-color: #1976d2;
+            color: white;
+        }
+        .secondary-button {
+            background-color: #f5f5f5;
+            color: #333;
+            border: 1px solid #ddd;
+        }
+        .success-button {
+            background-color: #4caf50;
+            color: white;
+        }
+        .progress-container {
+            margin-top: 15px;
+        }
+        .progress-bar {
+            width: 100%;
+            height: 20px;
+            background-color: #f0f0f0;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            background-color: #4caf50;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        .log-container {
+            margin-top: 15px;
+            max-height: 200px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+            font-family: monospace;
+            font-size: 12px;
+            background-color: #fafafa;
+        }
+        .options-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+        .option-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        input[type="checkbox"] {
+            margin: 0;
+        }
+        select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Video Recording Joiner</h1>
+        
+        <div class="section">
+            <h2>目录设置</h2>
+            <div class="form-group">
+                <label for="input-dir">输入目录</label>
+                <div style="display: flex; gap: 10px;">
+                    <input type="text" id="input-dir" placeholder="选择包含监控视频的目录">
+                    <button class="secondary-button" onclick="selectInputDirectory()">浏览</button>
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="output-dir">输出目录</label>
+                <div style="display: flex; gap: 10px;">
+                    <input type="text" id="output-dir" placeholder="选择保存合并结果的目录">
+                    <button class="secondary-button" onclick="selectOutputDirectory()">浏览</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>合并设置</h2>
+            <div class="options-grid">
+                <div class="form-group">
+                    <label for="merge-mode">合并模式</label>
+                    <select id="merge-mode">
+                        <option value="day">按日合并</option>
+                        <option value="month">按月合并</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="output-format">输出格式</label>
+                    <select id="output-format">
+                        <option value="mp4">MP4</option>
+                        <option value="mkv">MKV</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="filename-format">文件名格式</label>
+                    <input type="text" id="filename-format" value="yyyy-MM-dd" placeholder="例如: yyyy-MM-dd">
+                </div>
+            </div>
+            <div class="option-item">
+                <input type="checkbox" id="use-hardware-accel" checked>
+                <label for="use-hardware-accel">使用NVIDIA硬件加速</label>
+            </div>
+        </div>
+        
+        <div class="section">
+            <h2>人体检测设置</h2>
+            <div class="options-grid">
+                <div class="form-group">
+                    <label for="conf-threshold">置信度阈值</label>
+                    <input type="text" id="conf-threshold" value="0.4" placeholder="0.1-1.0">
+                </div>
+                <div class="form-group">
+                    <label for="skip-sec">检测间隔(秒)</label>
+                    <input type="text" id="skip-sec" value="0.5" placeholder="例如: 0.5">
+                </div>
+            </div>
+            <div class="option-item">
+                <input type="checkbox" id="enable-person-detection">
+                <label for="enable-person-detection">启用人体检测</label>
+            </div>
+        </div>
+        
+        <div class="button-group">
+            <button class="secondary-button" onclick="scanDirectory()">扫描视频</button>
+            <button class="primary-button" onclick="startMerge()">开始合并</button>
+            <button class="success-button" onclick="startPersonDetection()">提取有人片段</button>
+        </div>
+        
+        <div class="section">
+            <h2>处理状态</h2>
+            <div class="progress-container">
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progress-fill"></div>
+                </div>
+                <div id="progress-text" style="margin-top: 5px; font-size: 14px; color: #666;">就绪</div>
+            </div>
+            <div class="log-container" id="log-container"></div>
+        </div>
+    </div>
+    
+    <script>
+        const { ipcRenderer } = require('electron');
+        
+        async function selectInputDirectory() {
+            const directory = await ipcRenderer.invoke('select-directory', {
+                title: '选择输入目录'
+            });
+            if (directory) {
+                document.getElementById('input-dir').value = directory;
+            }
+        }
+        
+        async function selectOutputDirectory() {
+            const directory = await ipcRenderer.invoke('select-directory', {
+                title: '选择输出目录'
+            });
+            if (directory) {
+                document.getElementById('output-dir').value = directory;
+            }
+        }
+        
+        async function scanDirectory() {
+            const inputDir = document.getElementById('input-dir').value;
+            if (!inputDir) {
+                alert('请选择输入目录');
+                return;
+            }
+            
+            updateStatus('扫描中...', 0);
+            addLog(`开始扫描目录: ${inputDir}`);
+            
+            try {
+                const result = await ipcRenderer.invoke('scan-directory', inputDir);
+                if (result.error) {
+                    updateStatus('扫描失败', 0);
+                    addLog(`错误: ${result.error}`);
+                } else {
+                    updateStatus('扫描完成', 100);
+                    addLog(`找到 ${result.files.length} 个视频文件`);
+                    addLog(`分组数: ${result.groups.length}`);
+                }
+            } catch (error) {
+                updateStatus('扫描失败', 0);
+                addLog(`错误: ${error.message}`);
+            }
+        }
+        
+        async function startMerge() {
+            const inputDir = document.getElementById('input-dir').value;
+            const outputDir = document.getElementById('output-dir').value;
+            const mergeMode = document.getElementById('merge-mode').value;
+            const outputFormat = document.getElementById('output-format').value;
+            const filenameFormat = document.getElementById('filename-format').value;
+            const useHardwareAccel = document.getElementById('use-hardware-accel').checked;
+            
+            if (!inputDir || !outputDir) {
+                alert('请选择输入和输出目录');
+                return;
+            }
+            
+            updateStatus('合并中...', 0);
+            addLog(`开始合并视频`);
+            addLog(`输入目录: ${inputDir}`);
+            addLog(`输出目录: ${outputDir}`);
+            addLog(`合并模式: ${mergeMode}`);
+            addLog(`输出格式: ${outputFormat}`);
+            addLog(`硬件加速: ${useHardwareAccel ? '启用' : '禁用'}`);
+            
+            try {
+                const result = await ipcRenderer.invoke('merge-videos', {
+                    inputDir,
+                    outputDir,
+                    mergeMode,
+                    outputFormat,
+                    filenameFormat,
+                    useHardwareAccel
+                });
+                if (result.error) {
+                    updateStatus('合并失败', 0);
+                    addLog(`错误: ${result.error}`);
+                } else {
+                    updateStatus('合并完成', 100);
+                    addLog(`成功合并 ${result.successCount} 个视频`);
+                    addLog(`输出文件: ${result.outputFiles.join(', ')}`);
+                }
+            } catch (error) {
+                updateStatus('合并失败', 0);
+                addLog(`错误: ${error.message}`);
+            }
+        }
+        
+        async function startPersonDetection() {
+            const inputDir = document.getElementById('input-dir').value;
+            const outputDir = document.getElementById('output-dir').value;
+            const confThreshold = parseFloat(document.getElementById('conf-threshold').value);
+            const skipSec = parseFloat(document.getElementById('skip-sec').value);
+            
+            if (!inputDir || !outputDir) {
+                alert('请选择输入和输出目录');
+                return;
+            }
+            
+            updateStatus('检测中...', 0);
+            addLog(`开始人体检测`);
+            addLog(`输入目录: ${inputDir}`);
+            addLog(`输出目录: ${outputDir}`);
+            addLog(`置信度阈值: ${confThreshold}`);
+            addLog(`检测间隔: ${skipSec}秒`);
+            
+            try {
+                const result = await ipcRenderer.invoke('detect-persons', {
+                    inputDir,
+                    outputDir,
+                    confThreshold,
+                    skipSec
+                });
+                if (result.error) {
+                    updateStatus('检测失败', 0);
+                    addLog(`错误: ${result.error}`);
+                } else {
+                    updateStatus('检测完成', 100);
+                    addLog(`处理了 ${result.processedCount} 个视频`);
+                    addLog(`提取了 ${result.extractedCount} 个有人片段`);
+                }
+            } catch (error) {
+                updateStatus('检测失败', 0);
+                addLog(`错误: ${error.message}`);
+            }
+        }
+        
+        function updateStatus(text, progress) {
+            document.getElementById('progress-text').textContent = text;
+            document.getElementById('progress-fill').style.width = `${progress}%`;
+        }
+        
+        function addLog(message) {
+            const logContainer = document.getElementById('log-container');
+            const timestamp = new Date().toLocaleTimeString();
+            const logEntry = document.createElement('div');
+            logEntry.textContent = `[${timestamp}] ${message}`;
+            logContainer.appendChild(logEntry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+    </script>
+</body>
+</html>

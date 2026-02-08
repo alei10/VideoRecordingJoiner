@@ -1,0 +1,8 @@
+torch
+ torchvision
+ ultralytics
+ tensorrt
+ pycuda
+ opencv-python
+ numpy
+ tqdm
