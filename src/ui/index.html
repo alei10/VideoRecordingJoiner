@@ -126,6 +126,55 @@
             width: 100%;
             box-sizing: border-box;
         }
+        .danger-button {
+            background-color: #f44336;
+            color: white;
+        }
+        .warning-button {
+            background-color: #ff9800;
+            color: white;
+        }
+        .info-button {
+            background-color: #2196f3;
+            color: white;
+        }
+        .button-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .button-row button {
+            flex: 1;
+        }
+        .button-row button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+        .status-idle {
+            background-color: #9e9e9e;
+        }
+        .status-running {
+            background-color: #4caf50;
+            animation: pulse 1s infinite;
+        }
+        .status-paused {
+            background-color: #ff9800;
+        }
+        .status-stopped {
+            background-color: #f44336;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
     </style>
 </head>
 <body>
@@ -195,13 +244,27 @@
                 <label for="enable-person-detection">启用人体检测</label>
             </div>
         </div>
-        
-        <div class="button-group">
-            <button class="secondary-button" onclick="scanDirectory()">扫描视频</button>
-            <button class="primary-button" onclick="startMerge()">开始合并</button>
-            <button class="success-button" onclick="startPersonDetection()">提取有人片段</button>
+
+        <div class="button-row">
+            <button class="secondary-button" onclick="createTask('scan', { directory: document.getElementById('input-dir').value })">扫描视频</button>
+            <button class="primary-button" onclick="createTask('merge', { input_dir: document.getElementById('input-dir').value, output_dir: document.getElementById('output-dir').value, merge_mode: document.getElementById('merge-mode').value, output_format: document.getElementById('output-format').value, filename_format: document.getElementById('filename-format').value, use_hardware_accel: document.getElementById('use-hardware-accel').checked })">开始合并</button>
+            <button class="success-button" onclick="createTask('detect_persons', { input_dir: document.getElementById('input-dir').value, output_dir: document.getElementById('output-dir').value, conf_threshold: parseFloat(document.getElementById('conf-threshold').value), skip_sec: parseFloat(document.getElementById('skip-sec').value) })">提取有人片段</button>
         </div>
-        
+
+        <div class="section">
+            <h2>
+                <span id="status-indicator" class="status-indicator status-idle"></span>
+                任务控制
+            </h2>
+            <div class="button-row">
+                <button id="btn-stop" class="danger-button" disabled>停止处理</button>
+                <button id="btn-pause" class="warning-button" disabled>暂停</button>
+                <button id="btn-resume" class="info-button" disabled>恢复</button>
+            </div>
+            <div id="task-status" style="font-size: 14px; color: #666; margin-top: 10px;">无运行中的任务</div>
+            <div id="task-progress-detail" style="font-size: 12px; color: #999; margin-top: 5px;"></div>
+        </div>
+
         <div class="section">
             <h2>处理状态</h2>
             <div class="progress-container">
@@ -213,150 +276,8 @@
             <div class="log-container" id="log-container"></div>
         </div>
     </div>
-    
-    <script>
-        const { ipcRenderer } = require('electron');
-        
-        async function selectInputDirectory() {
-            const directory = await ipcRenderer.invoke('select-directory', {
-                title: '选择输入目录'
-            });
-            if (directory) {
-                document.getElementById('input-dir').value = directory;
-            }
-        }
-        
-        async function selectOutputDirectory() {
-            const directory = await ipcRenderer.invoke('select-directory', {
-                title: '选择输出目录'
-            });
-            if (directory) {
-                document.getElementById('output-dir').value = directory;
-            }
-        }
-        
-        async function scanDirectory() {
-            const inputDir = document.getElementById('input-dir').value;
-            if (!inputDir) {
-                alert('请选择输入目录');
-                return;
-            }
-            
-            updateStatus('扫描中...', 0);
-            addLog(`开始扫描目录: ${inputDir}`);
-            
-            try {
-                const result = await ipcRenderer.invoke('scan-directory', inputDir);
-                if (result.error) {
-                    updateStatus('扫描失败', 0);
-                    addLog(`错误: ${result.error}`);
-                } else {
-                    updateStatus('扫描完成', 100);
-                    addLog(`找到 ${result.files.length} 个视频文件`);
-                    addLog(`分组数: ${result.groups.length}`);
-                }
-            } catch (error) {
-                updateStatus('扫描失败', 0);
-                addLog(`错误: ${error.message}`);
-            }
-        }
-        
-        async function startMerge() {
-            const inputDir = document.getElementById('input-dir').value;
-            const outputDir = document.getElementById('output-dir').value;
-            const mergeMode = document.getElementById('merge-mode').value;
-            const outputFormat = document.getElementById('output-format').value;
-            const filenameFormat = document.getElementById('filename-format').value;
-            const useHardwareAccel = document.getElementById('use-hardware-accel').checked;
-            
-            if (!inputDir || !outputDir) {
-                alert('请选择输入和输出目录');
-                return;
-            }
-            
-            updateStatus('合并中...', 0);
-            addLog(`开始合并视频`);
-            addLog(`输入目录: ${inputDir}`);
-            addLog(`输出目录: ${outputDir}`);
-            addLog(`合并模式: ${mergeMode}`);
-            addLog(`输出格式: ${outputFormat}`);
-            addLog(`硬件加速: ${useHardwareAccel ? '启用' : '禁用'}`);
-            
-            try {
-                const result = await ipcRenderer.invoke('merge-videos', {
-                    inputDir,
-                    outputDir,
-                    mergeMode,
-                    outputFormat,
-                    filenameFormat,
-                    useHardwareAccel
-                });
-                if (result.error) {
-                    updateStatus('合并失败', 0);
-                    addLog(`错误: ${result.error}`);
-                } else {
-                    updateStatus('合并完成', 100);
-                    addLog(`成功合并 ${result.successCount} 个视频`);
-                    addLog(`输出文件: ${result.outputFiles.join(', ')}`);
-                }
-            } catch (error) {
-                updateStatus('合并失败', 0);
-                addLog(`错误: ${error.message}`);
-            }
-        }
-        
-        async function startPersonDetection() {
-            const inputDir = document.getElementById('input-dir').value;
-            const outputDir = document.getElementById('output-dir').value;
-            const confThreshold = parseFloat(document.getElementById('conf-threshold').value);
-            const skipSec = parseFloat(document.getElementById('skip-sec').value);
-            
-            if (!inputDir || !outputDir) {
-                alert('请选择输入和输出目录');
-                return;
-            }
-            
-            updateStatus('检测中...', 0);
-            addLog(`开始人体检测`);
-            addLog(`输入目录: ${inputDir}`);
-            addLog(`输出目录: ${outputDir}`);
-            addLog(`置信度阈值: ${confThreshold}`);
-            addLog(`检测间隔: ${skipSec}秒`);
-            
-            try {
-                const result = await ipcRenderer.invoke('detect-persons', {
-                    inputDir,
-                    outputDir,
-                    confThreshold,
-                    skipSec
-                });
-                if (result.error) {
-                    updateStatus('检测失败', 0);
-                    addLog(`错误: ${result.error}`);
-                } else {
-                    updateStatus('检测完成', 100);
-                    addLog(`处理了 ${result.processedCount} 个视频`);
-                    addLog(`提取了 ${result.extractedCount} 个有人片段`);
-                }
-            } catch (error) {
-                updateStatus('检测失败', 0);
-                addLog(`错误: ${error.message}`);
-            }
-        }
-        
-        function updateStatus(text, progress) {
-            document.getElementById('progress-text').textContent = text;
-            document.getElementById('progress-fill').style.width = `${progress}%`;
-        }
-        
-        function addLog(message) {
-            const logContainer = document.getElementById('log-container');
-            const timestamp = new Date().toLocaleTimeString();
-            const logEntry = document.createElement('div');
-            logEntry.textContent = `[${timestamp}] ${message}`;
-            logContainer.appendChild(logEntry);
-            logContainer.scrollTop = logContainer.scrollHeight;
-        }
-    </script>
+
+    <script src="renderer.js"></script>
 </body>
 </html>
+

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, BackgroundTasks, HTTPException
+from fastapi import FastAPI, BackgroundTasks, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import uvicorn
@@ -233,18 +233,23 @@ except ImportError:
 
 try:
     from detector.person_detector import PersonDetector
+    logger.info("Successfully imported PersonDetector from detector.person_detector")
 except ImportError:
     try:
         from src.detector.person_detector import PersonDetector
-    except ImportError:
+        logger.info("Successfully imported PersonDetector from src.detector.person_detector")
+    except ImportError as e:
+        logger.error(f"Failed to import PersonDetector: {e}")
         # 简化的人体检测实现
         class PersonDetector:
             def __init__(self, use_tensorrt=True, conf_threshold=0.4):
                 self.conf_threshold = conf_threshold
                 self.use_tensorrt = use_tensorrt
+                logger.warning("Using fallback PersonDetector implementation (returns empty list)")
             
             def process_video(self, video_path, output_dir, skip_sec=0.5):
                 # 简化实现，返回空列表
+                logger.warning(f"Fallback implementation called for {video_path}")
                 return []
 
 from task_queue import task_queue
@@ -304,174 +309,12 @@ class TaskStatus(BaseModel):
     progress: float
     result: dict = None
 
-@app.post("/api/scan")
-async def scan_directory_api(request: ScanRequest):
-    logger.log_operation("扫描目录", f"目录: {request.directory}")
-    try:
-        # 验证目录是否存在
-        import os
-        if not os.path.exists(request.directory):
-            error_msg = f"目录不存在: {request.directory}"
-            logger.error(error_msg)
-            raise HTTPException(status_code=400, detail=error_msg)
-        
-        videos = await scan_directory(request.directory)
-        day_groups = group_videos_by_day(videos)
-        month_groups = group_videos_by_month(videos)
-        
-        # 安全构建结果，确保所有值都是可序列化的
-        result = {
-            "files": []
-        }
-        
-        # 处理文件列表
-        for v in videos:
-            try:
-                file_item = {
-                    "path": str(v.path) if hasattr(v, 'path') else "",
-                    "filename": str(v.filename) if hasattr(v, 'filename') else "",
-                    "timestamp": str(v.timestamp) if hasattr(v, 'timestamp') else None
-                }
-                result["files"].append(file_item)
-            except Exception as e:
-                logger.warning(f"处理文件项时出错: {e}")
-                continue
-        
-        # 处理日分组
-        result["day_groups"] = []
-        for g in day_groups:
-            try:
-                group_item = {
-                    "key": str(g.key) if hasattr(g, 'key') else "",
-                    "count": len(g.files) if hasattr(g, 'files') else 0
-                }
-                result["day_groups"].append(group_item)
-            except Exception as e:
-                logger.warning(f"处理日分组时出错: {e}")
-                continue
-        
-        # 处理月分组
-        result["month_groups"] = []
-        for g in month_groups:
-            try:
-                group_item = {
-                    "key": str(g.key) if hasattr(g, 'key') else "",
-                    "count": len(g.files) if hasattr(g, 'files') else 0
-                }
-                result["month_groups"].append(group_item)
-            except Exception as e:
-                logger.warning(f"处理月分组时出错: {e}")
-                continue
-        
-        logger.info(f"扫描完成，找到 {len(videos)} 个视频文件")
-        return result
-    except json.JSONDecodeError as e:
-        error_msg = f"JSON解析错误: {e}"
-        logger.error(error_msg)
-        raise HTTPException(status_code=400, detail=error_msg)
-    except Exception as e:
-        logger.exception(f"扫描目录失败: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
+class CreateTaskRequest(BaseModel):
+    task_type: str
+    params: dict
 
-@app.post("/api/merge")
-async def merge_videos_api(request: MergeRequest, background_tasks: BackgroundTasks):
-    logger.log_operation("合并视频", f"输入目录: {request.input_dir}, 输出目录: {request.output_dir}, 模式: {request.merge_mode}")
-    try:
-        # 扫描目录获取视频文件
-        videos = await scan_directory(request.input_dir)
-        logger.info(f"找到 {len(videos)} 个视频文件")
-        
-        # 根据合并模式分组
-        if request.merge_mode == "day":
-            groups = group_videos_by_day(videos)
-        else:
-            groups = group_videos_by_month(videos)
-        logger.info(f"按 {request.merge_mode} 分组，共 {len(groups)} 组")
-        
-        # 执行合并
-        results = []
-        for group in groups:
-            video_paths = [v.path for v in group.files]
-            output_path = os.path.join(
-                request.output_dir,
-                f"{group.key}.{request.output_format}"
-            )
-            
-            logger.info(f"合并组 {group.key}，共 {len(video_paths)} 个视频")
-            result = await merge_videos(
-                video_paths,
-                output_path,
-                request.use_hardware_accel
-            )
-            results.append(result)
-            
-            if result.success:
-                logger.info(f"合并成功: {result.output_path}")
-            else:
-                logger.error(f"合并失败: {result.message}")
-        
-        success_count = len([r for r in results if r.success])
-        output_files = [r.output_path for r in results if r.success]
-        
-        result_data = {
-            "success_count": success_count,
-            "output_files": output_files,
-            "results": [
-                {
-                    "output_path": r.output_path,
-                    "success": r.success,
-                    "message": r.message,
-                    "duration": r.duration
-                }
-                for r in results
-            ]
-        }
-        
-        logger.info(f"合并完成，成功 {success_count} 个，失败 {len(results) - success_count} 个")
-        return result_data
-    except Exception as e:
-        logger.exception(f"合并视频失败: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
 
-@app.post("/api/detect-persons")
-async def detect_persons_api(request: PersonDetectionRequest, background_tasks: BackgroundTasks):
-    logger.log_operation("人体检测", f"输入目录: {request.input_dir}, 输出目录: {request.output_dir}, 置信度: {request.conf_threshold}, 间隔: {request.skip_sec}")
-    try:
-        # 扫描目录获取视频文件
-        videos = await scan_directory(request.input_dir)
-        video_paths = [v.path for v in videos]
-        logger.info(f"找到 {len(video_paths)} 个视频文件")
-        
-        # 初始化检测器
-        detector = PersonDetector(use_tensorrt=True, conf_threshold=request.conf_threshold)
-        logger.info("人体检测器初始化完成")
-        
-        # 处理每个视频
-        processed_count = 0
-        extracted_count = 0
-        
-        for video_path in video_paths:
-            logger.info(f"处理视频: {video_path}")
-            intervals = detector.process_video(
-                video_path,
-                request.output_dir,
-                request.skip_sec
-            )
-            processed_count += 1
-            extracted_count += len(intervals)
-            logger.info(f"视频处理完成，提取 {len(intervals)} 个有人片段")
-        
-        result_data = {
-            "processed_count": processed_count,
-            "extracted_count": extracted_count,
-            "message": f"成功处理 {processed_count} 个视频，提取 {extracted_count} 个有人片段"
-        }
-        
-        logger.info(f"人体检测完成，处理 {processed_count} 个视频，提取 {extracted_count} 个有人片段")
-        return result_data
-    except Exception as e:
-        logger.exception(f"人体检测失败: {e}")
-        raise HTTPException(status_code=400, detail=str(e))
+
 
 @app.get("/api/health")
 async def health_check():
@@ -500,10 +343,23 @@ async def get_logs():
         logger.exception(f"获取日志文件失败: {e}")
         return {"logs": [], "error": str(e)}
 
-@app.post("/api/tasks")
-async def create_task(task_type: str, params: dict):
-    task_id = await task_queue.add_task(task_type, params)
-    return {"task_id": task_id}
+@app.post("/api/tasks", status_code=201)
+async def create_task(request: CreateTaskRequest):
+    logger.log_operation("创建任务", f"任务类型: {request.task_type}")
+    try:
+        task_id = await task_queue.add_task(request.task_type, request.params)
+        return {"task_id": task_id}
+    except Exception as e:
+        logger.exception(f"创建任务失败: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/tasks/current")
+async def get_current_task():
+    """获取当前运行的任务"""
+    current_task = task_queue.get_current_task()
+    if current_task is None:
+        return {"has_task": False}
+    return {"has_task": True, "task": current_task}
 
 @app.get("/api/tasks/{task_id}")
 async def get_task_status(task_id: str):
@@ -511,6 +367,61 @@ async def get_task_status(task_id: str):
     if status is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return status
+
+
+async def notify_status_change(task):
+    await task_queue.notify_status_change(task)
+
+@app.post("/api/tasks/{task_id}/stop")
+async def stop_task(task_id: str):
+    """停止任务"""
+    logger.log_operation("停止任务", f"任务ID: {task_id}")
+    success = await task_queue.cancel_task(task_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Task not found or already completed")
+    return {"success": True, "message": "Task cancellation requested"}
+
+@app.websocket("/ws/tasks")
+async def websocket_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    task_queue.websockets.append(websocket)
+    try:
+        while True:
+            # 保持连接开放以接收更新
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        task_queue.websockets.remove(websocket)
+
+async def on_task_status_change(task):
+    """任务状态变更时的回调函数"""
+    for ws in task_queue.websockets:
+        try:
+            await ws.send_json({
+                "task_id": task.task_id,
+                "status": task.status,
+                "progress": task.progress,
+                "result": task.result,
+                "error": task.error
+            })
+        except Exception as e:
+            logger.warning(f"发送WebSocket消息失败: {e}")
+
+task_queue.notify_callback = on_task_status_change
+
+
+@app.post("/api/tasks/{task_id}/pause")
+async def pause_task(task_id: str):
+    success = task_queue.pause_task(task_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"success": True, "message": "Task pause requested"}
+
+@app.post("/api/tasks/{task_id}/resume")
+async def resume_task(task_id: str):
+    success = task_queue.resume_task(task_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"success": True, "message": "Task resume requested"}
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)
